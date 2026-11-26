@@ -1,5 +1,5 @@
 (() => {
-  // Crayon-box colors. `ink` is the color used for text (yellow needs a darker one to read on paper).
+  // Crayon-box colors. `ink` is a darker shade used for small color marks on paper.
   const COLORS = [
     { id: 'red',    hex: '#E04B3F', ink: '#D23F33' },
     { id: 'blue',   hex: '#3B78C9', ink: '#2F6AB8' },
@@ -14,11 +14,12 @@
   const byId = Object.fromEntries(COLORS.map(c => [c.id, c]));
   const KINDS = ['circle', 'square', 'triangle', 'star', 'heart'];
   const DEFAULTS = { mode: 'ask', count: 3, kind: 'circle', colors: ['red', 'blue', 'yellow', 'green', 'orange', 'purple'] };
-  const YAY_KEYS = ['yay:1', 'yay:2', 'yay:3'];
+  const LEARN_TAPS = 10;   // tutorial: taps per color before moving on
+  const REASK_MS = 6000;   // ask mode: repeat the question this often until a tap
   const cap = s => s[0].toUpperCase() + s.slice(1);
 
   const $ = id => document.getElementById(id);
-  const stage = $('stage'), promptEl = $('prompt');
+  const stage = $('stage');
 
   // ---------- settings ----------
   const SKEY = 'colorgame.settings.v2';
@@ -29,6 +30,7 @@
   } catch (e) {}
   settings.colors = (settings.colors || []).filter(id => byId[id]);
   if (settings.colors.length < 2) settings.colors = DEFAULTS.colors.slice();
+  if (!['ask', 'learn', 'free'].includes(settings.mode)) settings.mode = 'ask';
   const save = () => { try { localStorage.setItem(SKEY, JSON.stringify(settings)); } catch (e) {} };
   const shownCount = () => Math.min(settings.count, settings.colors.length);
 
@@ -108,13 +110,6 @@
       </g>
     </svg>`;
   }
-  function squiggle(color) {
-    let d = 'M0 6';
-    for (let x = 10; x <= 100; x += 10) d += ` Q${x - 5} ${x % 20 ? 0 : 12} ${x} 6`;
-    return `<svg viewBox="0 0 100 12" preserveAspectRatio="none" aria-hidden="true"><path d="${d}" fill="none" stroke="${color.hex}" stroke-width="4" stroke-linecap="round" vector-effect="non-scaling-stroke" filter="url(#crayon-soft)"/></svg>`;
-  }
-  const wordHTML = c => `<span class="word" style="--c:${c.ink}">${c.id}${squiggle(c)}</span>`;
-
   function crayonText(el, text, colors) {
     el.innerHTML = '';
     let k = 0;
@@ -152,10 +147,15 @@
     g.gain.exponentialRampToValueAtTime(0.0001, t + 0.14);
     src.connect(bp); bp.connect(hp); hp.connect(g); g.connect(Snd.out());
     src.start(t, Math.random() * 0.6, 0.18);
+    sounds.push(src);
   }
+  // Scheduled sounds, so pausing can silence them.
+  let sounds = [];
+  function stopSounds() { sounds.forEach(s => { try { s.stop(); } catch (e) {} }); sounds = []; }
   // A few people clapping at their own pace, swelling in and fading out.
   function applause(dur) {
     const c = Snd.ctx(); if (!c) return;
+    if (sounds.length > 300) sounds = sounds.slice(-100); // old ones have finished; keep the list small
     const t0 = c.currentTime + 0.03;
     for (let p = 0; p < 4; p++) {
       const period = rnd(0.2, 0.3), freq = rnd(900, 1900), base = p === 0 ? 0.9 : 0.45;
@@ -174,6 +174,7 @@
     g.gain.linearRampToValueAtTime(vol, t + 0.01);
     g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
     o.connect(g); g.connect(Snd.out()); o.start(t); o.stop(t + dur + 0.05);
+    sounds.push(o);
   }
   function chime() { const c = Snd.ctx(); if (!c) return; const t = c.currentTime + 0.02; [523.25, 659.25, 783.99, 1046.5].forEach((f, i) => tone(f, t + i * 0.09, 0.5, 0.12)); }
   function blip(i) { const c = Snd.ctx(); if (!c) return; const sc = [392, 440, 523.25, 587.33, 659.25, 783.99, 880, 1046.5, 1174.66]; tone(sc[i % sc.length], c.currentTime + 0.01, 0.35, 0.14); }
@@ -182,13 +183,20 @@
   // ---------- paper-scrap confetti ----------
   const cv = $('confetti'), cx = cv.getContext('2d');
   let parts = [], raf = 0;
-  function confetti(colors) {
+  function sizeCanvas() {
     const dpr = window.devicePixelRatio || 1;
-    cv.width = innerWidth * dpr; cv.height = innerHeight * dpr; cx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    cv.width = Math.round(innerWidth * dpr); cv.height = Math.round(innerHeight * dpr);
+    cx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  }
+  // Clear every pixel of the canvas, whatever transform is set.
+  function clearCanvas() { cx.save(); cx.setTransform(1, 0, 0, 1, 0, 0); cx.clearRect(0, 0, cv.width, cv.height); cx.restore(); }
+  function stopConfetti() { parts = []; if (raf) cancelAnimationFrame(raf); raf = 0; clearCanvas(); }
+  function confetti(colors) {
+    sizeCanvas();
     for (let i = 0; i < 110; i++) {
       const s = rnd(9, 18);
       parts.push({
-        x: rnd(0, innerWidth), y: rnd(-innerHeight * 0.5, -20), vy: rnd(2.2, 4.5), sway: rnd(0, 6.28), sw: rnd(0.8, 2.2),
+        x: rnd(0, innerWidth), y: rnd(-innerHeight * 0.35, -20), vy: rnd(4, 7), sway: rnd(0, 6.28), sw: rnd(0.8, 2.2),
         r: rnd(0, 6.28), vr: rnd(-0.08, 0.08), c: colors[i % colors.length],
         poly: [[-s, -s * rnd(0.3, 0.6)], [s * rnd(0.6, 1), -s * rnd(0.4, 0.7)], [s, s * rnd(0.3, 0.6)], [-s * rnd(0.6, 1), s * rnd(0.4, 0.7)]],
         life: 0,
@@ -197,7 +205,7 @@
     if (!raf) raf = requestAnimationFrame(tick);
   }
   function tick() {
-    cx.clearRect(0, 0, innerWidth, innerHeight);
+    clearCanvas();
     parts = parts.filter(p => p.y < innerHeight + 40 && p.life < 400);
     for (const p of parts) {
       p.life++; p.y += p.vy; p.x += Math.sin(p.sway + p.life * 0.05) * p.sw; p.r += p.vr;
@@ -207,71 +215,107 @@
       cx.restore();
     }
     raf = parts.length ? requestAnimationFrame(tick) : 0;
-    if (!raf) cx.clearRect(0, 0, innerWidth, innerHeight);
+    if (!raf) clearCanvas();
   }
 
   // ---------- board ----------
-  let items = [], target = null, lastTarget = null, locked = false, started = false;
-  let idleTimer = 0, repeats = 0, stars = 0;
+  let items = [], target = null, lastTarget = null, locked = false, started = false, paused = false;
+  let idleTimer = 0, repeats = 0, celebrateT = 0, learnT = 0, resumeNewRound = false;
+  let learnIdx = 0, learnTaps = 0;
 
   function layout() {
-    const n = items.length || 3;
     const w = stage.clientWidth, h = stage.clientHeight;
+    if (settings.mode === 'learn') {
+      const size = Math.max(120, Math.min(h * 0.72, w * 0.8, 620));
+      stage.style.setProperty('--size', size + 'px');
+      stage.style.gridTemplateColumns = '';
+      return;
+    }
+    const n = items.length || 3;
     let best = 0, bestCols = 1;
     for (let cols = 1; cols <= n; cols++) {
       const rows = Math.ceil(n / cols);
       const size = Math.min(w / (cols + (cols - 1) * 0.16), h / (rows + (rows - 1) * 0.16));
       if (size > best) { best = size; bestCols = cols; }
     }
-    const size = Math.max(90, Math.min(best * 0.9, 440));
+    const size = Math.max(90, Math.min(best * 0.9, 460));
     stage.style.setProperty('--size', size + 'px');
     stage.style.gridTemplateColumns = `repeat(${bestCols}, var(--size))`;
   }
 
+  function makeShape(c, kind, i) {
+    const b = document.createElement('button');
+    b.className = 'shape-btn'; b.dataset.id = c.id;
+    b.style.setProperty('--i', i);
+    b.style.setProperty('--tilt', rnd(-5, 5).toFixed(1) + 'deg');
+    b.setAttribute('aria-label', c.id);
+    b.innerHTML = shapeSVG(kind, c);
+    b.addEventListener('pointerdown', e => { e.preventDefault(); onTap(c, b); });
+    b.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onTap(c, b); } });
+    return b;
+  }
+
   function render() {
     stage.innerHTML = '';
-    const kinds = settings.kind === 'mixed' ? shuffle(KINDS) : [];
-    items.forEach((c, i) => {
-      const b = document.createElement('button');
-      b.className = 'shape-btn'; b.dataset.id = c.id;
-      b.style.setProperty('--i', i);
-      b.style.setProperty('--tilt', rnd(-5, 5).toFixed(1) + 'deg');
-      b.setAttribute('aria-label', c.id);
-      b.innerHTML = shapeSVG(kinds.length ? kinds[i % kinds.length] : 'circle', c);
-      b.addEventListener('pointerdown', e => { e.preventDefault(); onTap(c, b); });
-      b.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onTap(c, b); } });
-      stage.appendChild(b);
-    });
+    if (settings.mode === 'learn') {
+      const c = items[0];
+      const wrap = document.createElement('div');
+      wrap.className = 'learn';
+      const kind = settings.kind === 'mixed' ? KINDS[learnIdx % KINDS.length] : 'circle';
+      wrap.appendChild(makeShape(c, kind, 0));
+      const dots = document.createElement('div');
+      dots.className = 'dots'; dots.id = 'dots';
+      dots.style.setProperty('--c', c.hex);
+      for (let i = 0; i < LEARN_TAPS; i++) dots.appendChild(document.createElement('i'));
+      wrap.appendChild(dots);
+      stage.appendChild(wrap);
+    } else {
+      const kinds = settings.kind === 'mixed' ? shuffle(KINDS) : [];
+      items.forEach((c, i) => stage.appendChild(makeShape(c, kinds.length ? kinds[i % kinds.length] : 'circle', i)));
+    }
     layout();
+  }
+  function paintDots() {
+    const d = $('dots'); if (!d) return;
+    [...d.children].forEach((el, i) => el.classList.toggle('on', i < learnTaps));
   }
 
   function newRound(silent) {
-    clearTimeout(idleTimer); repeats = 0; locked = false;
-    items = shuffle(settings.colors.map(id => byId[id])).slice(0, shownCount());
-    if (settings.mode === 'ask') {
-      const choices = items.filter(c => c.id !== lastTarget);
-      const from = choices.length ? choices : items;
-      target = from[Math.floor(Math.random() * from.length)];
-      lastTarget = target.id;
-    } else target = null;
+    clearTimeout(idleTimer); clearTimeout(learnT); repeats = 0; locked = false;
+    if (settings.mode === 'learn') {
+      learnIdx = learnIdx % settings.colors.length;
+      items = [byId[settings.colors[learnIdx]]];
+      learnTaps = 0;
+      target = null;
+    } else {
+      items = shuffle(settings.colors.map(id => byId[id])).slice(0, shownCount());
+      if (settings.mode === 'ask') {
+        const choices = items.filter(c => c.id !== lastTarget);
+        const from = choices.length ? choices : items;
+        target = from[Math.floor(Math.random() * from.length)];
+        lastTarget = target.id;
+      } else target = null;
+    }
     render();
     ask(silent);
   }
 
+  // Says the current prompt. In ask mode it keeps repeating until a tap or a pause.
   function ask(silent) {
     clearTimeout(idleTimer);
+    if (paused) return;
     if (settings.mode === 'ask' && target) {
-      promptEl.innerHTML = `Where is ${wordHTML(target)}?`;
       if (!silent) Voice.say([{ key: 'q:' + target.id, text: `Where is ${target.id}?` }]);
-      // Re-ask at most twice, then wait quietly until someone taps.
-      if (started && repeats < 2) idleTimer = setTimeout(onIdle, 8000);
+      if (started) idleTimer = setTimeout(onIdle, REASK_MS);
+    } else if (settings.mode === 'learn') {
+      const c = items[0];
+      if (!silent) Voice.say([{ key: 'n:' + c.id, text: cap(c.id) + '!' }]);
     } else {
-      promptEl.textContent = 'Tap a color!';
       if (!silent) Voice.say([{ key: 'tap', text: 'Tap a color!' }]);
     }
   }
   function onIdle() {
-    if (locked || !started) return;
+    if (locked || !started || paused) return;
     repeats++;
     ask();
     if (repeats >= 2) {
@@ -282,76 +326,134 @@
   function retrigger(el, cls) { el.classList.remove('shake', 'boing', 'hint'); void el.offsetWidth; el.classList.add(cls); }
 
   function onTap(c, el) {
-    if (!started || locked) return;
+    if (!started || locked || paused) return;
     Snd.ctx();
-    if (settings.mode !== 'ask') {
+    if (settings.mode === 'learn') return learnTap(c, el);
+    if (settings.mode === 'free') {
       retrigger(el, 'boing'); blip(COLORS.indexOf(c));
       Voice.say([{ key: 'n:' + c.id, text: cap(c.id) + '!' }]);
       return;
     }
     if (c.id === target.id) return correct(el);
+    // Wrong tap: a gentle "no", then the same question again. Never name the tapped color.
     locked = true;
-    retrigger(el, 'shake'); boop();
-    Voice.say([
-      { key: 'n:' + c.id, text: `That's ${c.id}.` },
-      { key: 'q:' + target.id, text: `Where is ${target.id}?` },
-    ]);
     clearTimeout(idleTimer);
-    setTimeout(() => { locked = false; repeats = 0; idleTimer = setTimeout(onIdle, 8000); }, 700);
+    retrigger(el, 'shake'); boop();
+    setTimeout(() => {
+      if (paused) return;
+      locked = false; repeats = 0;
+      ask();
+    }, 650);
+  }
+
+  function learnTap(c, el) {
+    retrigger(el, 'boing'); blip(COLORS.indexOf(c));
+    Voice.say([{ key: 'n:' + c.id, text: cap(c.id) + '!' }]);
+    learnTaps++;
+    paintDots();
+    if (learnTaps >= LEARN_TAPS) {
+      locked = true;
+      learnT = setTimeout(() => {
+        if (paused) return;
+        chime();
+        learnIdx = (learnIdx + 1) % settings.colors.length;
+        learnT = setTimeout(() => { if (!paused) newRound(); }, 600);
+      }, 900);
+    }
   }
 
   const CELEBRATE_MS = 3000;
   function correct(el) {
     locked = true; clearTimeout(idleTimer);
     stage.querySelectorAll('.shape-btn').forEach(b => b.classList.add(b === el ? 'win' : 'dim'));
-    stars++; $('starCount').textContent = stars;
 
     const cel = $('celebrate'), inner = $('celebrateInner'), img = $('clapImg');
     crayonText($('yay'), 'Yay! Correct!', COLORS.filter(x => !['yellow', 'black', 'brown'].includes(x.id)));
-    img.src = 'assets/clap.webp?' + stars; // restart the animation from the first frame
+    img.src = 'assets/clap.webp?' + Date.now(); // restart the animation from the first frame
     cel.hidden = false;
     inner.classList.remove('go'); void inner.offsetWidth; inner.classList.add('go');
 
     chime();
     applause(2.6);
-    Voice.say([{ key: YAY_KEYS, text: 'Yay! Correct!' }]);
+    Voice.say([{ key: 'yay:1', text: 'Yay! Correct!' }]);
     confetti(settings.colors.map(id => byId[id].hex));
 
-    setTimeout(() => { cel.hidden = true; inner.classList.remove('go'); newRound(); }, CELEBRATE_MS);
+    celebrateT = setTimeout(endCelebration, CELEBRATE_MS);
+  }
+  function endCelebration() {
+    clearTimeout(celebrateT);
+    $('celebrate').hidden = true; $('celebrateInner').classList.remove('go');
+    stopConfetti();
+    newRound();
   }
 
-  // ---------- start ----------
+  // ---------- start, pause, resume ----------
   crayonText($('logo'), 'Colors!', COLORS.filter(x => x.id !== 'black' && x.id !== 'brown'));
-  $('starIcon').innerHTML = `<g filter="url(#crayon)"><path d="${smoothPath(shapePoints('star'))}" fill="#F4C631" stroke="#B38A12" stroke-width="8" stroke-linejoin="round"/></g>`;
-  let wake = null;
-  async function keepAwake() { try { wake = await navigator.wakeLock.request('screen'); } catch (e) {} }
-  $('play').addEventListener('click', () => {
-    Snd.ctx();
+  async function keepAwake() { try { await navigator.wakeLock.request('screen'); } catch (e) {} }
+  function goFullscreen() {
     try { const p = document.documentElement.requestFullscreen && document.documentElement.requestFullscreen({ navigationUI: 'hide' }); if (p && p.catch) p.catch(() => {}); } catch (e) {}
-    keepAwake();
+  }
+  $('play').addEventListener('click', () => {
+    Snd.ctx(); goFullscreen(); keepAwake();
     $('start').hidden = true;
     started = true;
     newRound();
   });
-  $('repeat').addEventListener('click', () => { if (started && !locked) { Snd.ctx(); repeats = 0; ask(); } });
+
+  function pause() {
+    if (!started || paused) return;
+    paused = true;
+    clearTimeout(idleTimer); clearTimeout(learnT);
+    Voice.stop(); stopSounds();
+    if (!$('celebrate').hidden) {   // paused mid-celebration: skip to a fresh round on resume
+      clearTimeout(celebrateT);
+      $('celebrate').hidden = true; $('celebrateInner').classList.remove('go');
+      stopConfetti();
+      resumeNewRound = true;
+    }
+    if (settings.mode === 'learn' && learnTaps >= LEARN_TAPS) {  // paused while moving to the next color
+      learnIdx = (learnIdx + 1) % settings.colors.length;
+      resumeNewRound = true;
+    }
+    $('paused').hidden = false;
+  }
+  function resume() {
+    Snd.ctx(); goFullscreen(); keepAwake();
+    $('paused').hidden = true;
+    paused = false;
+    if (resumeNewRound) { resumeNewRound = false; newRound(); return; }
+    locked = false; repeats = 0;
+    ask();
+  }
+  $('resume').addEventListener('click', resume);
+  $('repeat').addEventListener('click', () => { if (started && !locked && !paused) { Snd.ctx(); repeats = 0; ask(); } });
 
   document.addEventListener('visibilitychange', () => {
-    if (document.hidden) { clearTimeout(idleTimer); Voice.stop(); }
-    else if (started) { keepAwake(); if (!locked && $('settings').hidden && $('recorder').hidden) ask(); }
+    if (document.hidden) {
+      if (started && $('settings').hidden && $('recorder').hidden) pause();
+      else { clearTimeout(idleTimer); Voice.stop(); }
+    }
   });
   document.addEventListener('contextmenu', e => e.preventDefault());
-  addEventListener('resize', layout);
+  function onResize() { stopConfetti(); sizeCanvas(); layout(); }
+  addEventListener('resize', onResize);
+  addEventListener('orientationchange', onResize);
 
-  // ---------- grown-up settings (press and hold the gear) ----------
-  const gear = $('gear'); let holdT = 0;
-  const cancelHold = () => { clearTimeout(holdT); gear.classList.remove('holding'); };
-  gear.addEventListener('pointerdown', e => {
-    e.preventDefault(); gear.classList.add('holding');
-    holdT = setTimeout(() => { cancelHold(); openSettings(); }, 1200);
-  });
-  ['pointerup', 'pointerleave', 'pointercancel'].forEach(ev => gear.addEventListener(ev, cancelHold));
-  gear.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); openSettings(); } });
+  // ---------- press-and-hold buttons (pause, settings) ----------
+  function holdButton(btn, action) {
+    let t = 0;
+    const cancel = () => { clearTimeout(t); btn.classList.remove('holding'); };
+    btn.addEventListener('pointerdown', e => {
+      e.preventDefault(); btn.classList.add('holding');
+      t = setTimeout(() => { cancel(); action(); }, 1200);
+    });
+    ['pointerup', 'pointerleave', 'pointercancel'].forEach(ev => btn.addEventListener(ev, cancel));
+    btn.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); action(); } });
+  }
+  holdButton($('pause'), pause);
+  holdButton($('gear'), openSettings);
 
+  // ---------- grown-up settings ----------
   function voiceStatus() {
     const need = requiredKeys(), have = need.filter(k => Voice.has(k)).length;
     return { need: need.length, have };
@@ -392,12 +494,13 @@
     });
   }
   function openSettings() {
-    clearTimeout(idleTimer); locked = true;
+    clearTimeout(idleTimer); clearTimeout(learnT); locked = true;
     Voice.stop();
     paintSettings(); $('settings').hidden = false;
   }
   $('done').addEventListener('click', () => {
     $('settings').hidden = true;
+    learnIdx = 0;
     newRound(!started);
   });
 
@@ -408,13 +511,7 @@
     return keys;
   }
   function phraseList() {
-    const rows = [
-      { section: 'Cheering' },
-      { key: 'yay:1', html: 'Yay! Correct!' },
-      { key: 'yay:2', html: 'Great job!', optional: true },
-      { key: 'yay:3', html: 'You found it!', optional: true },
-      { section: 'Colors' },
-    ];
+    const rows = [{ section: 'Correct answer' }, { key: 'yay:1', html: 'Yay! Correct!' }, { section: 'Colors' }];
     settings.colors.forEach(id => {
       const c = byId[id];
       rows.push({ key: 'q:' + id, html: `Where is <b style="--c:${c.ink}">${id}</b>?` });
@@ -444,7 +541,7 @@
       row.className = 'rec-row'; row.dataset.key = r.key;
       const has = Voice.has(r.key);
       row.innerHTML = `
-        <span class="phrase">${r.html}${r.optional ? ' <small style="color:var(--ink-soft);font-size:18px">(extra)</small>' : ''}</span>
+        <span class="phrase">${r.html}</span>
         <button class="rbtn rec sketchy" id="rec-${r.key.replace(':', '-')}" aria-label="Record">${ICON.rec}</button>
         <button class="rbtn play-clip sketchy" aria-label="Play" ${has ? '' : 'disabled'}>${ICON.play}</button>
         ${has ? ICON.tick : ICON.tick.replace('class="tick"', 'class="tick missing"')}`;
@@ -485,7 +582,7 @@
     $('settings').hidden = true;
     $('recorder').hidden = false;
     showRecError(Voice.canRecord() ? '' :
-      'Recording needs the game to be opened from this tablet as localhost (or from the Android app). The game still works with the tablet voice.');
+      'Recording needs the game to be opened from its https address. The game still works with the tablet voice.');
     paintRecorder();
   });
   $('recDone').addEventListener('click', () => {

@@ -32,17 +32,14 @@
 
 <div id="app">
   <header class="top">
-    <div class="stars" id="stars" aria-label="Stars earned">
-      <svg viewBox="0 0 200 200" aria-hidden="true" id="starIcon"></svg>
-      <span id="starCount">0</span>
-    </div>
-    <div class="prompt-wrap">
-      <h1 class="prompt" id="prompt">Where is blue?</h1>
-      <button class="repeat sketchy" id="repeat" aria-label="Say it again">
-        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9.5v5h3.5l4.5 3.8V5.7L7.5 9.5H4z" fill="currentColor"/><path d="M15.5 8.8a4.6 4.6 0 010 6.4M18 6.3a8.2 8.2 0 010 11.4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+    <button class="repeat sketchy" id="repeat" aria-label="Say it again">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9.5v5h3.5l4.5 3.8V5.7L7.5 9.5H4z" fill="currentColor"/><path d="M15.5 8.8a4.6 4.6 0 010 6.4M18 6.3a8.2 8.2 0 010 11.4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+    </button>
+    <div class="grownup">
+      <button class="gear" id="pause" aria-label="Pause (press and hold)">
+        <svg class="ringsvg" viewBox="0 0 56 56" aria-hidden="true"><circle class="ring" cx="28" cy="28" r="24"/></svg>
+        <svg class="cog" viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="5" width="4" height="14" rx="1.5" fill="currentColor"/><rect x="14" y="5" width="4" height="14" rx="1.5" fill="currentColor"/></svg>
       </button>
-    </div>
-    <div class="gear-wrap">
       <button class="gear" id="gear" aria-label="Grown-up settings (press and hold)">
         <svg class="ringsvg" viewBox="0 0 56 56" aria-hidden="true"><circle class="ring" cx="28" cy="28" r="24"/></svg>
         <svg class="cog" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M19.4 13a7.5 7.5 0 000-2l2.1-1.6-2-3.5-2.5 1a7.4 7.4 0 00-1.7-1L15 3.3h-4l-.4 2.6a7.4 7.4 0 00-1.7 1l-2.5-1-2 3.5L6.6 11a7.5 7.5 0 000 2l-2.1 1.6 2 3.5 2.5-1a7.4 7.4 0 001.7 1l.4 2.6h4l.4-2.6a7.4 7.4 0 001.7-1l2.5 1 2-3.5L19.4 13zM12 15.5a3.5 3.5 0 110-7 3.5 3.5 0 010 7z"/></svg>
@@ -68,7 +65,16 @@
       <svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M7.5 4.8c0-.9 1-1.4 1.7-.9l10 6.9c.7.5.7 1.5 0 2l-10 6.9c-.7.5-1.7 0-1.7-.9z"/></svg>
       Play
     </button>
-    <p class="hint-text">Grown-ups: press and hold the gear in the top corner for settings and to record your voice.</p>
+    <p class="hint-text">Grown-ups: press and hold the gear in the top corner for settings and to record your voice. Press and hold the pause button to pause.</p>
+  </div>
+</div>
+
+<div class="overlay start" id="paused" hidden>
+  <div class="start-inner">
+    <button class="play sketchy" id="resume">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M7.5 4.8c0-.9 1-1.4 1.7-.9l10 6.9c.7.5.7 1.5 0 2l-10 6.9c-.7.5-1.7 0-1.7-.9z"/></svg>
+      Play
+    </button>
   </div>
 </div>
 
@@ -79,6 +85,7 @@
       <span class="label">Game</span>
       <div class="seg" id="setMode">
         <button class="sketchy" id="mode-ask" data-v="ask">Ask “Where is…?”</button>
+        <button class="sketchy" id="mode-learn" data-v="learn">Tutorial</button>
         <button class="sketchy" id="mode-free" data-v="free">Free play</button>
       </div>
     </div>
@@ -124,6 +131,7 @@
       <span class="badge" id="recCount">0 of 0</span>
     </div>
     <p class="note">Tap the red button, say the words happily and slowly, then tap again to stop. It stops by itself after 5 seconds and plays back so you can check. Tip: clap while you record “Yay! Correct!”.</p>
+    <p class="note">The short color names (“Blue!”) are used in Tutorial and Free play. A wrong tap in the game never says the color.</p>
     <p class="note warn" id="recError" hidden></p>
     <div class="rec-list" id="recList"></div>
     <button class="done sketchy" id="recDone">Done</button>

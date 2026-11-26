@@ -1,6 +1,6 @@
 // Offline support: keep a copy of every game file. Try the network first so updates
 // arrive right away, and fall back to the saved copy when the tablet is offline.
-const CACHE = 'colors-v1';
+const CACHE = 'colors-v2';
 const FILES = [
   './', 'index.html', 'app.css', 'voice.js', 'game.js', 'manifest.json',
   'assets/clap.webp', 'assets/PatrickHand.woff2', 'assets/icon-192.png', 'assets/icon-512.png',
