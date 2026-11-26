@@ -13,9 +13,12 @@
   ];
   const byId = Object.fromEntries(COLORS.map(c => [c.id, c]));
   const KINDS = ['circle', 'square', 'triangle', 'star', 'heart'];
-  const DEFAULTS = { mode: 'ask', count: 3, kind: 'circle', colors: ['red', 'blue', 'yellow', 'green', 'orange', 'purple'] };
-  const LEARN_TAPS = 10;   // tutorial: taps per color before moving on
-  const REASK_MS = 6000;   // ask mode: repeat the question this often until a tap
+  const DEFAULTS = { mode: 'ask', count: 3, kind: 'circle', focus: null, colors: ['red', 'blue', 'yellow', 'green', 'orange', 'purple'] };
+  const WATCH_TIMES = 5;   // tutorial: how many times the color is named before the question
+  const WATCH_GAP_MS = 650; // tutorial: pause between names
+  const FOCUS_SHARE = 0.75; // with a focus color, how often it is the one asked about
+  const REASK_MS = 6000;   // repeat the question this often until a tap
+  const sleep = ms => new Promise(r => setTimeout(r, ms));
   const cap = s => s[0].toUpperCase() + s.slice(1);
 
   const $ = id => document.getElementById(id);
@@ -33,6 +36,8 @@
   if (!['ask', 'learn', 'free'].includes(settings.mode)) settings.mode = 'ask';
   const save = () => { try { localStorage.setItem(SKEY, JSON.stringify(settings)); } catch (e) {} };
   const shownCount = () => Math.min(settings.count, settings.colors.length);
+  // The focus color counts only while it is one of the colors turned on.
+  const focusColor = () => (settings.focus && settings.colors.includes(settings.focus) ? settings.focus : null);
 
   // ---------- helpers ----------
   const shuffle = a => { a = a.slice(); for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
@@ -220,12 +225,27 @@
 
   // ---------- board ----------
   let items = [], target = null, lastTarget = null, locked = false, started = false, paused = false;
-  let idleTimer = 0, repeats = 0, celebrateT = 0, learnT = 0, resumeNewRound = false;
-  let learnIdx = 0, learnTaps = 0;
+  let idleTimer = 0, repeats = 0, celebrateT = 0, resumeNewRound = false;
+  let learnIdx = 0, learnPhase = 'watch';
+  // Listen first: while the game is talking, taps do nothing and the shapes look asleep.
+  // askSeq goes up with every new thing said, so an older, interrupted line can't wake the shapes.
+  let listening = false, askSeq = 0;
+  const watching = () => settings.mode === 'learn' && learnPhase === 'watch';
+
+  function setAsleep(on) { stage.classList.toggle('asleep', on); }
+  async function speakThenWake(parts) {
+    const my = ++askSeq;
+    listening = true; setAsleep(true);
+    await Voice.say(parts);
+    if (my !== askSeq) return false;
+    listening = false; setAsleep(false);
+    return true;
+  }
+  function hush() { ++askSeq; listening = false; setAsleep(false); }
 
   function layout() {
     const w = stage.clientWidth, h = stage.clientHeight;
-    if (settings.mode === 'learn') {
+    if (watching()) {
       const size = Math.max(120, Math.min(h * 0.72, w * 0.8, 620));
       stage.style.setProperty('--size', size + 'px');
       stage.style.gridTemplateColumns = '';
@@ -257,65 +277,89 @@
 
   function render() {
     stage.innerHTML = '';
-    if (settings.mode === 'learn') {
-      const c = items[0];
-      const wrap = document.createElement('div');
-      wrap.className = 'learn';
+    if (watching()) {
       const kind = settings.kind === 'mixed' ? KINDS[learnIdx % KINDS.length] : 'circle';
-      wrap.appendChild(makeShape(c, kind, 0));
-      const dots = document.createElement('div');
-      dots.className = 'dots'; dots.id = 'dots';
-      dots.style.setProperty('--c', c.hex);
-      for (let i = 0; i < LEARN_TAPS; i++) dots.appendChild(document.createElement('i'));
-      wrap.appendChild(dots);
-      stage.appendChild(wrap);
+      stage.appendChild(makeShape(items[0], kind, 0));
     } else {
       const kinds = settings.kind === 'mixed' ? shuffle(KINDS) : [];
       items.forEach((c, i) => stage.appendChild(makeShape(c, kinds.length ? kinds[i % kinds.length] : 'circle', i)));
     }
     layout();
   }
-  function paintDots() {
-    const d = $('dots'); if (!d) return;
-    [...d.children].forEach((el, i) => el.classList.toggle('on', i < learnTaps));
+
+  // Which color to ask about. With a focus color, it's that one most of the time.
+  function pickTarget() {
+    const all = settings.colors;
+    const f = focusColor();
+    if (f && Math.random() < FOCUS_SHARE) return byId[f];
+    let pool = all.filter(id => id !== lastTarget && (!f || id !== f));
+    if (!pool.length) pool = all.filter(id => id !== f);
+    if (!pool.length) pool = all;
+    return byId[pool[Math.floor(Math.random() * pool.length)]];
   }
 
   function newRound(silent) {
-    clearTimeout(idleTimer); clearTimeout(learnT); repeats = 0; locked = false;
+    clearTimeout(idleTimer); hush(); repeats = 0; locked = false;
     if (settings.mode === 'learn') {
+      const f = focusColor();
       learnIdx = learnIdx % settings.colors.length;
-      items = [byId[settings.colors[learnIdx]]];
-      learnTaps = 0;
-      target = null;
+      target = byId[f || settings.colors[learnIdx]];
+      learnPhase = 'watch';
+      items = [target];
+    } else if (settings.mode === 'ask') {
+      target = pickTarget();
+      lastTarget = target.id;
+      const others = shuffle(settings.colors.filter(id => id !== target.id)).slice(0, shownCount() - 1).map(id => byId[id]);
+      items = shuffle([target, ...others]);
     } else {
+      target = null;
       items = shuffle(settings.colors.map(id => byId[id])).slice(0, shownCount());
-      if (settings.mode === 'ask') {
-        const choices = items.filter(c => c.id !== lastTarget);
-        const from = choices.length ? choices : items;
-        target = from[Math.floor(Math.random() * from.length)];
-        lastTarget = target.id;
-      } else target = null;
     }
     render();
     ask(silent);
   }
 
-  // Says the current prompt. In ask mode it keeps repeating until a tap or a pause.
-  function ask(silent) {
+  // Tutorial, part 1: show one big shape and name it a few times. Taps are ignored.
+  async function watchSequence() {
+    const my = ++askSeq;
+    listening = true; setAsleep(false);
+    const c = target;
+    for (let i = 0; i < WATCH_TIMES; i++) {
+      if (my !== askSeq) return;
+      const el = stage.querySelector('.shape-btn');
+      if (el) retrigger(el, 'boing');
+      await Voice.say([{ key: 'n:' + c.id, text: cap(c.id) + '!' }]);
+      if (my !== askSeq) return;
+      await sleep(WATCH_GAP_MS);
+    }
+    if (my !== askSeq) return;
+    startQuiz();
+  }
+  // Tutorial, part 2: the same color next to one other color, then the question.
+  function startQuiz() {
+    learnPhase = 'quiz';
+    const others = settings.colors.filter(id => id !== target.id);
+    const other = byId[others[Math.floor(Math.random() * others.length)]];
+    items = shuffle([target, other]);
+    render();
+    ask();
+  }
+
+  // Says the current prompt, then wakes the shapes. Questions repeat until a tap or a pause.
+  async function ask(silent) {
     clearTimeout(idleTimer);
     if (paused) return;
-    if (settings.mode === 'ask' && target) {
-      if (!silent) Voice.say([{ key: 'q:' + target.id, text: `Where is ${target.id}?` }]);
-      if (started) idleTimer = setTimeout(onIdle, REASK_MS);
-    } else if (settings.mode === 'learn') {
-      const c = items[0];
-      if (!silent) Voice.say([{ key: 'n:' + c.id, text: cap(c.id) + '!' }]);
+    if (silent) { hush(); return; }
+    if (watching()) { watchSequence(); return; }
+    if (target) {
+      const done = await speakThenWake([{ key: 'q:' + target.id, text: `Where is ${target.id}?` }]);
+      if (done && started && !paused) idleTimer = setTimeout(onIdle, REASK_MS);
     } else {
-      if (!silent) Voice.say([{ key: 'tap', text: 'Tap a color!' }]);
+      speakThenWake([{ key: 'tap', text: 'Tap a color!' }]);
     }
   }
   function onIdle() {
-    if (locked || !started || paused) return;
+    if (locked || !started || paused || listening) return;
     repeats++;
     ask();
     if (repeats >= 2) {
@@ -326,12 +370,11 @@
   function retrigger(el, cls) { el.classList.remove('shake', 'boing', 'hint'); void el.offsetWidth; el.classList.add(cls); }
 
   function onTap(c, el) {
-    if (!started || locked || paused) return;
+    if (!started || locked || paused || listening) return;
     Snd.ctx();
-    if (settings.mode === 'learn') return learnTap(c, el);
     if (settings.mode === 'free') {
       retrigger(el, 'boing'); blip(COLORS.indexOf(c));
-      Voice.say([{ key: 'n:' + c.id, text: cap(c.id) + '!' }]);
+      speakThenWake([{ key: 'n:' + c.id, text: cap(c.id) + '!' }]);
       return;
     }
     if (c.id === target.id) return correct(el);
@@ -346,25 +389,9 @@
     }, 650);
   }
 
-  function learnTap(c, el) {
-    retrigger(el, 'boing'); blip(COLORS.indexOf(c));
-    Voice.say([{ key: 'n:' + c.id, text: cap(c.id) + '!' }]);
-    learnTaps++;
-    paintDots();
-    if (learnTaps >= LEARN_TAPS) {
-      locked = true;
-      learnT = setTimeout(() => {
-        if (paused) return;
-        chime();
-        learnIdx = (learnIdx + 1) % settings.colors.length;
-        learnT = setTimeout(() => { if (!paused) newRound(); }, 600);
-      }, 900);
-    }
-  }
-
   const CELEBRATE_MS = 3000;
   function correct(el) {
-    locked = true; clearTimeout(idleTimer);
+    locked = true; clearTimeout(idleTimer); hush();
     stage.querySelectorAll('.shape-btn').forEach(b => b.classList.add(b === el ? 'win' : 'dim'));
 
     const cel = $('celebrate'), inner = $('celebrateInner'), img = $('clapImg');
@@ -384,6 +411,7 @@
     clearTimeout(celebrateT);
     $('celebrate').hidden = true; $('celebrateInner').classList.remove('go');
     stopConfetti();
+    if (settings.mode === 'learn' && !focusColor()) learnIdx = (learnIdx + 1) % settings.colors.length;
     newRound();
   }
 
@@ -403,16 +431,13 @@
   function pause() {
     if (!started || paused) return;
     paused = true;
-    clearTimeout(idleTimer); clearTimeout(learnT);
-    Voice.stop(); stopSounds();
+    clearTimeout(idleTimer);
+    hush(); Voice.stop(); stopSounds();
     if (!$('celebrate').hidden) {   // paused mid-celebration: skip to a fresh round on resume
       clearTimeout(celebrateT);
       $('celebrate').hidden = true; $('celebrateInner').classList.remove('go');
       stopConfetti();
-      resumeNewRound = true;
-    }
-    if (settings.mode === 'learn' && learnTaps >= LEARN_TAPS) {  // paused while moving to the next color
-      learnIdx = (learnIdx + 1) % settings.colors.length;
+      if (settings.mode === 'learn' && !focusColor()) learnIdx = (learnIdx + 1) % settings.colors.length;
       resumeNewRound = true;
     }
     $('paused').hidden = false;
@@ -426,7 +451,7 @@
     ask();
   }
   $('resume').addEventListener('click', resume);
-  $('repeat').addEventListener('click', () => { if (started && !locked && !paused) { Snd.ctx(); repeats = 0; ask(); } });
+  $('repeat').addEventListener('click', () => { if (started && !locked && !paused && !listening) { Snd.ctx(); repeats = 0; ask(); } });
 
   document.addEventListener('visibilitychange', () => {
     if (document.hidden) {
@@ -463,6 +488,19 @@
       $(group).querySelectorAll('button').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.v === String(settings[key]))));
     }
     $('setColors').querySelectorAll('.chip').forEach(b => b.setAttribute('aria-pressed', String(settings.colors.includes(b.dataset.v))));
+    // Focus color: "Any" plus one chip per color that's turned on.
+    const f = focusColor();
+    const fr = $('setFocus');
+    fr.innerHTML = '';
+    [null, ...settings.colors].forEach(id => {
+      const b = document.createElement('button');
+      b.className = 'sketchy fchip';
+      b.id = 'focus-' + (id || 'any');
+      b.innerHTML = id ? `<i style="--c:${byId[id].hex}"></i>${id}` : 'Any';
+      b.setAttribute('aria-pressed', String(id === f));
+      b.addEventListener('click', () => { settings.focus = id; save(); paintSettings(); });
+      fr.appendChild(b);
+    });
     const n = settings.colors.length;
     $('colorNote').textContent = n < settings.count
       ? `Only ${n} colors are on, so ${n} shapes will show. Turn on more colors to show ${settings.count}.`
@@ -482,6 +520,7 @@
       const on = settings.colors.includes(c.id);
       if (on && settings.colors.length <= 2) return;
       settings.colors = COLORS.map(x => x.id).filter(x => (x === c.id ? !on : settings.colors.includes(x)));
+      if (!focusColor()) settings.focus = null;
       save(); paintSettings();
     });
     $('setColors').appendChild(b);
@@ -494,8 +533,8 @@
     });
   }
   function openSettings() {
-    clearTimeout(idleTimer); clearTimeout(learnT); locked = true;
-    Voice.stop();
+    clearTimeout(idleTimer); locked = true;
+    hush(); Voice.stop();
     paintSettings(); $('settings').hidden = false;
   }
   $('done').addEventListener('click', () => {
