@@ -91,11 +91,12 @@ button:focus-visible { outline: 3px dashed var(--ink); outline-offset: 4px; }
 .shape-btn.hint { animation: hint 1.2s ease 2; }
 .shape-btn.boing { animation: boing 0.5s ease; }
 
-/* tutorial: one big shape with ten progress dots under it */
-.learn { display: grid; justify-items: center; gap: 3vh; }
-.dots { display: flex; gap: 12px; }
-.dots i { width: 20px; height: 20px; border-radius: 50%; border: 3px solid var(--c); box-sizing: border-box; transition: background 0.2s ease, transform 0.2s ease; }
-.dots i.on { background: var(--c); transform: scale(1.15); }
+/* listen first: shapes rest while the question is spoken, then wake up */
+.shape-btn svg { transition: transform 0.35s ease, opacity 0.35s ease, filter 0.35s ease; }
+.stage.asleep .shape-btn svg { opacity: 0.45; filter: saturate(0.55); transform: rotate(var(--tilt, 0deg)) scale(0.9); }
+
+.fchip { display: inline-flex; align-items: center; gap: 8px; }
+.fchip i { width: 20px; height: 20px; border-radius: 50%; background: var(--c); display: inline-block; }
 
 @keyframes pop { from { transform: scale(0) rotate(-12deg); } to { transform: scale(1); } }
 @keyframes win { 0% { transform: scale(1); } 30% { transform: scale(1.25) rotate(-6deg); } 55% { transform: scale(1.16) rotate(5deg); } 100% { transform: scale(1.2); } }
