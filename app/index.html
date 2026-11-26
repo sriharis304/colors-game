@@ -1,0 +1,136 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="theme-color" content="#F3E7CF">
+<meta name="mobile-web-app-capable" content="yes">
+<title>Colors!</title>
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="assets/icon-192.png">
+<link rel="apple-touch-icon" href="assets/icon-192.png">
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+
+<!-- Shared SVG filters: crayon edges and grain for every drawn shape -->
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <defs>
+    <filter id="crayon" x="-10%" y="-10%" width="120%" height="120%">
+      <feTurbulence type="fractalNoise" baseFrequency="0.035" numOctaves="2" seed="4" result="warp"/>
+      <feDisplacementMap in="SourceGraphic" in2="warp" scale="7" xChannelSelector="R" yChannelSelector="G" result="wobbly"/>
+      <feTurbulence type="fractalNoise" baseFrequency="1.1" numOctaves="1" seed="9" result="grain"/>
+      <feColorMatrix in="grain" type="matrix" values="0 0 0 0 0  0 0 0 0 0  0 0 0 0 0  3.2 0 0 0 -0.75" result="mask"/>
+      <feComposite in="wobbly" in2="mask" operator="in"/>
+    </filter>
+    <filter id="crayon-soft" x="-10%" y="-10%" width="120%" height="120%">
+      <feTurbulence type="fractalNoise" baseFrequency="0.05" numOctaves="2" seed="2" result="warp"/>
+      <feDisplacementMap in="SourceGraphic" in2="warp" scale="3" xChannelSelector="R" yChannelSelector="G"/>
+    </filter>
+  </defs>
+</svg>
+
+<div id="app">
+  <header class="top">
+    <div class="stars" id="stars" aria-label="Stars earned">
+      <svg viewBox="0 0 200 200" aria-hidden="true" id="starIcon"></svg>
+      <span id="starCount">0</span>
+    </div>
+    <div class="prompt-wrap">
+      <h1 class="prompt" id="prompt">Where is blue?</h1>
+      <button class="repeat sketchy" id="repeat" aria-label="Say it again">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9.5v5h3.5l4.5 3.8V5.7L7.5 9.5H4z" fill="currentColor"/><path d="M15.5 8.8a4.6 4.6 0 010 6.4M18 6.3a8.2 8.2 0 010 11.4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+      </button>
+    </div>
+    <div class="gear-wrap">
+      <button class="gear" id="gear" aria-label="Grown-up settings (press and hold)">
+        <svg class="ringsvg" viewBox="0 0 56 56" aria-hidden="true"><circle class="ring" cx="28" cy="28" r="24"/></svg>
+        <svg class="cog" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M19.4 13a7.5 7.5 0 000-2l2.1-1.6-2-3.5-2.5 1a7.4 7.4 0 00-1.7-1L15 3.3h-4l-.4 2.6a7.4 7.4 0 00-1.7 1l-2.5-1-2 3.5L6.6 11a7.5 7.5 0 000 2l-2.1 1.6 2 3.5 2.5-1a7.4 7.4 0 001.7 1l.4 2.6h4l.4-2.6a7.4 7.4 0 001.7-1l2.5 1 2-3.5L19.4 13zM12 15.5a3.5 3.5 0 110-7 3.5 3.5 0 010 7z"/></svg>
+      </button>
+    </div>
+  </header>
+  <main class="stage" id="stage" aria-label="Colors"></main>
+</div>
+
+<canvas id="confetti" aria-hidden="true"></canvas>
+
+<div class="overlay celebrate" id="celebrate" hidden>
+  <div class="celebrate-inner" id="celebrateInner">
+    <img class="clap" id="clapImg" src="assets/clap.webp" alt="" width="512" height="512">
+    <div class="yay" id="yay" aria-live="polite"></div>
+  </div>
+</div>
+
+<div class="overlay start" id="start">
+  <div class="start-inner">
+    <h2 class="logo" id="logo" aria-label="Colors!"></h2>
+    <button class="play sketchy" id="play">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M7.5 4.8c0-.9 1-1.4 1.7-.9l10 6.9c.7.5.7 1.5 0 2l-10 6.9c-.7.5-1.7 0-1.7-.9z"/></svg>
+      Play
+    </button>
+    <p class="hint-text">Grown-ups: press and hold the gear in the top corner for settings and to record your voice.</p>
+  </div>
+</div>
+
+<div class="overlay sheet" id="settings" hidden>
+  <div class="card" role="dialog" aria-modal="true" aria-labelledby="setTitle">
+    <h2 id="setTitle">Settings</h2>
+    <div class="group">
+      <span class="label">Game</span>
+      <div class="seg" id="setMode">
+        <button class="sketchy" id="mode-ask" data-v="ask">Ask “Where is…?”</button>
+        <button class="sketchy" id="mode-free" data-v="free">Free play</button>
+      </div>
+    </div>
+    <div class="group">
+      <span class="label">Shapes on screen</span>
+      <div class="seg" id="setCount">
+        <button class="sketchy" id="count-2" data-v="2">2</button>
+        <button class="sketchy" id="count-3" data-v="3">3</button>
+        <button class="sketchy" id="count-4" data-v="4">4</button>
+        <button class="sketchy" id="count-6" data-v="6">6</button>
+      </div>
+    </div>
+    <div class="group">
+      <span class="label">Shape style</span>
+      <div class="seg" id="setKind">
+        <button class="sketchy" id="kind-circle" data-v="circle">Circles</button>
+        <button class="sketchy" id="kind-mixed" data-v="mixed">Mixed shapes</button>
+      </div>
+    </div>
+    <div class="group">
+      <span class="label">Colors to use</span>
+      <div class="seg" id="setColors"></div>
+      <p class="note" id="colorNote"></p>
+    </div>
+    <div class="group">
+      <span class="label">Voice</span>
+      <button class="big sketchy" id="openRecorder">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3" fill="currentColor"/><path d="M6 11a6 6 0 0012 0M12 17v4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+        Record your voice
+      </button>
+      <p class="note" id="voiceNote"></p>
+    </div>
+    <p class="note">To keep little hands inside the game, turn on App pinning (Settings → Security &amp; privacy → More security settings → App pinning).</p>
+    <p class="note small">Clapping hands: Noto Emoji by Google, CC BY 4.0.</p>
+    <button class="done sketchy" id="done">Back to the game</button>
+  </div>
+</div>
+
+<div class="overlay sheet" id="recorder" hidden>
+  <div class="card rec-card" role="dialog" aria-modal="true" aria-labelledby="recTitle">
+    <div class="rec-head">
+      <h2 id="recTitle">Record your voice</h2>
+      <span class="badge" id="recCount">0 of 0</span>
+    </div>
+    <p class="note">Tap the red button, say the words happily and slowly, then tap again to stop. It stops by itself after 5 seconds and plays back so you can check. Tip: clap while you record “Yay! Correct!”.</p>
+    <p class="note warn" id="recError" hidden></p>
+    <div class="rec-list" id="recList"></div>
+    <button class="done sketchy" id="recDone">Done</button>
+  </div>
+</div>
+
+<script src="voice.js"></script>
+<script src="game.js"></script>
+</body>
+</html>
